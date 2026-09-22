@@ -249,6 +249,18 @@ BUILD_ASSERT((PARTITION_ADDRESS(secure_storage_partition) +
 
 #endif
 
+/* Extra size (bytes) appended to the write protected region that follows the last active
+ * image partition (by address), extending write protection past that partition's end.
+ * Configurable via CONFIG_NCS_MCUBOOT_MPCCONF_STATIC_WRITE_PROTECTION_TRAILING_REGION_SIZE.
+ */
+#define WRITE_PROTECTION_TRAILING_REGION_SIZE                                                      \
+	CONFIG_NCS_MCUBOOT_MPCCONF_STATIC_WRITE_PROTECTION_TRAILING_REGION_SIZE
+
+#define PRIMARY_ACTIVE_3_END_PROTECTED                                                             \
+	(PRIMARY_ACTIVE_3_END + WRITE_PROTECTION_TRAILING_REGION_SIZE)
+#define SECONDARY_ACTIVE_3_END_PROTECTED                                                           \
+	(SECONDARY_ACTIVE_3_END + WRITE_PROTECTION_TRAILING_REGION_SIZE)
+
 #define CHECK_MPC_ADDRESS_ALIGNMENT(_name_str, _addr)                                              \
 	BUILD_ASSERT(((_addr) % OVERRIDE_ALIGNMENT) == 0,                                          \
 		     _name_str " is not aligned to " STRINGIFY(OVERRIDE_ALIGNMENT_KB) "KiB")
@@ -272,6 +284,15 @@ CHECK_MPC_ADDRESS_ALIGNMENT("At least one secondary image partition", SECONDARY_
 CHECK_MPC_ADDRESS_ALIGNMENT("At least one secondary image partition", SECONDARY_ACTIVE_2_END);
 CHECK_MPC_ADDRESS_ALIGNMENT("At least one secondary image partition", SECONDARY_ACTIVE_3_START);
 CHECK_MPC_ADDRESS_ALIGNMENT("At least one secondary image partition", SECONDARY_ACTIVE_3_END);
+CHECK_MPC_ADDRESS_ALIGNMENT("Write protection trailing region size",
+			    WRITE_PROTECTION_TRAILING_REGION_SIZE);
+
+BUILD_ASSERT(PRIMARY_ACTIVE_3_END_PROTECTED <= ACCESSIBLE_MRAM_END,
+	     "The write protection trailing region size extends the primary image write "
+	     "protection past the end of accessible MRAM.");
+BUILD_ASSERT(SECONDARY_ACTIVE_3_END_PROTECTED <= ACCESSIBLE_MRAM_END,
+	     "The write protection trailing region size extends the secondary image write "
+	     "protection past the end of accessible MRAM.");
 
 /* MPC overrides used to implement image write protection.
  *
@@ -430,7 +451,12 @@ static const struct mpcconf_entry uicr_entries[] __used Z_GENERIC_DOT_SECTION(mp
  * Override 6:  RWX | [ACTIVE_0 end - ACTIVE_1 start] (first inter-image gap when N > 1)
  * Override 7:  RWX | [ACTIVE_1 end - ACTIVE_2 start] (second inter-image gap when N > 2)
  * Override 10: RWX | [ACTIVE_2 end - ACTIVE_3 start] (third inter-image gap when N > 3)
- * Override 11: RWX | [last active partition end - end of accessible MRAM]
+ * Override 11: RWX | [last active partition end + trailing region size - end of accessible MRAM]
+ *
+ * The trailing region size
+ * (CONFIG_NCS_MCUBOOT_MPCCONF_STATIC_WRITE_PROTECTION_TRAILING_REGION_SIZE) extends write
+ * protection past the end of the last active partition, by shrinking the RWX range programmed by
+ * override 11. It defaults to 0, matching the behavior described above.
  *
  * Note that the effect of overlapping the R_X with RWX is RWX (perms are OR-ed).
  */
@@ -504,15 +530,15 @@ static const struct mpcconf_entry primary_entries[] = {
 #endif
 #endif /* MCUBOOT_IMAGE_NUMBER > 3 */
 
-#if ACCESSIBLE_MRAM_END > PRIMARY_ACTIVE_3_END
-	/* RWX | [ACTIVE_3 end - user end] */
+#if ACCESSIBLE_MRAM_END > PRIMARY_ACTIVE_3_END_PROTECTED
+	/* RWX | [ACTIVE_3 end (+ trailing write protection) - user end] */
 	{
 		MPCCONF_ENTRY_CONFIG0_VALUE(
 			/* LOCK */ true, /* ENABLE */ true,
 			MPC110_OVERRIDE_LAST_ACTIVE_END_TO_ACCESSIBLE_MRAM_END_RWX),
 		MPCCONF_ENTRY_CONFIG1_VALUE(/* R */ true, /* W */ true,
 					    /* X */ true,
-					    /* S */ false, PRIMARY_ACTIVE_3_END),
+					    /* S */ false, PRIMARY_ACTIVE_3_END_PROTECTED),
 		MPCCONF_ENTRY_CONFIG2_VALUE(MPCCONF_OWNER, ACCESSIBLE_MRAM_END),
 		MPCCONF_ENTRY_CONFIG3_VALUE(MASTERPORT_DEFAULT),
 	},
@@ -590,15 +616,15 @@ static const struct mpcconf_entry secondary_entries[] = {
 #endif
 #endif /* MCUBOOT_IMAGE_NUMBER > 3 */
 
-#if ACCESSIBLE_MRAM_END > SECONDARY_ACTIVE_3_END
-	/* RWX | [ACTIVE_3 end - user end] */
+#if ACCESSIBLE_MRAM_END > SECONDARY_ACTIVE_3_END_PROTECTED
+	/* RWX | [ACTIVE_3 end (+ trailing write protection) - user end] */
 	{
 		MPCCONF_ENTRY_CONFIG0_VALUE(
 			/* LOCK */ true, /* ENABLE */ true,
 			MPC110_OVERRIDE_LAST_ACTIVE_END_TO_ACCESSIBLE_MRAM_END_RWX),
 		MPCCONF_ENTRY_CONFIG1_VALUE(/* R */ true, /* W */ true,
 					    /* X */ true,
-					    /* S */ false, SECONDARY_ACTIVE_3_END),
+					    /* S */ false, SECONDARY_ACTIVE_3_END_PROTECTED),
 		MPCCONF_ENTRY_CONFIG2_VALUE(MPCCONF_OWNER, ACCESSIBLE_MRAM_END),
 		MPCCONF_ENTRY_CONFIG3_VALUE(MASTERPORT_DEFAULT),
 	},
